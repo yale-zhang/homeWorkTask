@@ -1,4 +1,3 @@
-
 import React, { createContext, useContext, useState, useEffect, ReactNode } from 'react';
 
 export type Language = 'en' | 'zh';
@@ -20,7 +19,7 @@ const translations: Translations = {
   workspace: { en: 'Workspace', zh: '工作空间' },
   settings: { en: 'Settings', zh: '设置' },
   
-  // Academic Identity & Events
+  // Academic Identity & Events  
   academic_identity: { en: 'Student Profile', zh: '学生档案' },
   term_first: { en: 'First Semester', zh: '上学期' },
   term_second: { en: 'Second Semester', zh: '下学期' },
@@ -162,8 +161,8 @@ const translations: Translations = {
   peer_rank: { en: 'Peer Rank', zh: '同伴排名' },
   vs_last_week: { en: 'vs last week', zh: '对比上周' },
   steady: { en: 'Steady', zh: '稳定' },
-  recommendation_gap: { en: 'Your data indicates a strong struggle with "{gap}". We recommend spending 20 minutes daily reviewing this specific concept before moving to higher-level topics.', zh: '数据表明您在“{gap}”上遇到了较大的困难。建议每天花 20 分钟复习该概念，然后再进行更高阶的学习。' },
-  recommendation_solid: { en: 'Based on your {hours} hours of focus, your efficiency in {subject} has peaked. We recommend maintaining your current pace.', zh: '基于您 {hours} 小时的专注投入，您在 {subject} 上的效率已达顶峰。建议保持目前的学习节奏。' },
+  recommendation_gap: { en: 'Your data indicates a strong struggle with "{gap}". We recommend spending 20 minutes daily reviewing this specific concept before moving to higher-level topics.', zh: '数据表明您在"{gap}"上遇到了较大的困难。建议每天花 20 分钟复习该概念，然后再进行更高阶的学习。' },
+  recommendation_solid: { en: 'Based on your {hours} hours of focus, your efficacy in {subject} has peaked. We recommend maintaining your current pace.', zh: '基于您 {hours} 小时的专注投入，您在 {subject} 上的效率已达顶峰。建议保持目前的学习节奏。' },
 
   Mathematics: { en: 'Mathematics', zh: '数学' },
   Science: { en: 'Science', zh: '科学' },

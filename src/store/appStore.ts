@@ -45,7 +45,7 @@ interface AppState {
   // 动作
   login: (email: string, password: string) => Promise<UserProfile>;
   logout: () => void;
-  loadUserData: (userId: string) => Promise<void>;
+  loadUserData: (userId: string) => void;
 }
 
 const CURRENT_USER_ID_KEY = 'intellitask_current_uid';

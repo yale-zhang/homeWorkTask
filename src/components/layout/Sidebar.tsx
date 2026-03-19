@@ -1,6 +1,7 @@
 import React from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { LayoutDashboard, Inbox, ScanLine, BookOpen, BarChart3, GraduationCap } from 'lucide-react';
+import { useTranslation } from '../../i18n'; // 添加国际化导入
 
 interface SidebarItemProps {
   icon: React.ElementType;
@@ -27,14 +28,15 @@ interface SidebarProps {
 
 const Sidebar: React.FC<SidebarProps> = ({ isOpen = true }) => {
   const location = useLocation();
+  const { t } = useTranslation(); // 使用翻译钩子
   
   const menuItems = [
-    { icon: LayoutDashboard, label: 'Dashboard', path: '/' },
-    { icon: Inbox, label: 'Homework Inbox', path: '/homework' },
-    { icon: ScanLine, label: 'Scanner', path: '/scanner' },
-    { icon: BookOpen, label: 'Learning Hub', path: '/learning' },
-    { icon: BarChart3, label: 'Reports', path: '/reports' },
-    { icon: GraduationCap, label: 'Exam Center', path: '/exam' },
+    { icon: LayoutDashboard, label: t('nav_dashboard'), path: '/' },
+    { icon: Inbox, label: t('nav_inbox'), path: '/homework' },
+    { icon: ScanLine, label: t('nav_scanner'), path: '/scanner' },
+    { icon: BookOpen, label: t('nav_learning'), path: '/learning' },
+    { icon: BarChart3, label: t('nav_reports'), path: '/reports' },
+    { icon: GraduationCap, label: t('nav_exams'), path: '/exam' },
   ];
 
   if (!isOpen) return null;

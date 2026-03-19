@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React from 'react';
 import Sidebar from './Sidebar';
 import Header from './Header';
 import { UserProfile } from '../../types';
@@ -20,11 +20,9 @@ const MainLayout: React.FC<MainLayoutProps> = ({
   onLanguageToggle,
   currentLanguage,
 }) => {
-  const [sidebarOpen, setSidebarOpen] = useState(true);
-
   return (
     <div className="flex min-h-screen bg-slate-50">
-      <Sidebar isOpen={sidebarOpen} />
+      <Sidebar isOpen={true} />
       
       <div className="flex-1 flex flex-col">
         <Header

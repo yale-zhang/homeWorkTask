@@ -64,7 +64,7 @@ async function fetchWithTimeout(
   const timeoutId = setTimeout(() => controller.abort(), timeout);
 
   try {
-    const response = await fetchWithTimeout(url, {
+    const response = await fetch(url, {
       ...options,
       signal: controller.signal,
     });
