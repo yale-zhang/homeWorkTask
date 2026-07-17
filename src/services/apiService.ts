@@ -1,12 +1,12 @@
-import { HomeworkTask, LearningPlan, UserProfile, AppSettings, GradingResult } from '../types';
+import { HomeworkTask, LearningPlan, UserProfile, AppSettings, GradingResult, Exercise, ExerciseAttempt, Question, UserProficiency, MistakeBookItem, ExerciseReport } from '../types';
 import { ApiError, NetworkError, TimeoutError } from './errorHandler';
 
 const API_BASE = ((import.meta as any).env?.VITE_API_BASE as string) || '/api';
 const API_ROOT = API_BASE.replace(/\/$/, '');
 const API_V1 = `${API_ROOT}/v1`;
 
-// 请求超时时间（毫秒）
-const REQUEST_TIMEOUT = 30000;
+// 请求超时时间（毫秒）— AI 接口可能需要较长时间
+const REQUEST_TIMEOUT = 300000;
 
 const ACCESS_TOKEN_KEY = 'intellitask_access_token';
 const REFRESH_TOKEN_KEY = 'intellitask_refresh_token';
@@ -52,10 +52,15 @@ async function handleJson<T>(response: Response, context: string): Promise<T> {
   return response.json() as Promise<T>;
 }
 
+const clearTokens = () => {
+  localStorage.removeItem(ACCESS_TOKEN_KEY);
+  localStorage.removeItem(REFRESH_TOKEN_KEY);
+};
+
 /**
- * 带超时的 fetch 封装
+ * 底层 fetch，只做超时和基础错误处理
  */
-async function fetchWithTimeout(
+async function _doFetch(
   url: string,
   options: RequestInit = {},
   timeout: number = REQUEST_TIMEOUT
@@ -82,6 +87,96 @@ async function fetchWithTimeout(
   }
 }
 
+let isRefreshing = false;
+let refreshSubscribers: Array<(token: string) => void> = [];
+
+/**
+ * 带超时的 fetch 封装，支持 401 自动刷新 token
+ */
+async function fetchWithTimeout(
+  url: string,
+  options: RequestInit = {},
+  timeout: number = REQUEST_TIMEOUT
+): Promise<Response> {
+  const response = await _doFetch(url, options, timeout);
+
+  // 非 401 直接返回
+  if (response.status !== 401) {
+    return response;
+  }
+
+  // 认证相关接口（login/register/refresh）的 401 直接返回，不做自动刷新
+  if (url.includes('/auth/')) {
+    return response;
+  }
+
+  // 401 处理：尝试刷新 token
+  const refreshToken = localStorage.getItem(REFRESH_TOKEN_KEY);
+  if (!refreshToken) {
+    clearTokens();
+    throw new ApiError(401, 'TOKEN_EXPIRED', '登录已过期，请重新登录');
+  }
+
+  // 正在刷新中，排队等待
+  if (isRefreshing) {
+    return new Promise((resolve, reject) => {
+      refreshSubscribers.push((newToken: string) => {
+        const newOptions = {
+          ...options,
+          headers: {
+            ...options.headers,
+            'Authorization': `Bearer ${newToken}`,
+          },
+        };
+        _doFetch(url, newOptions, timeout).then(resolve).catch(reject);
+      });
+    });
+  }
+
+  isRefreshing = true;
+
+  try {
+    const refreshResponse = await _doFetch(`${API_V1}/auth/refresh`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ refreshToken }),
+    });
+
+    if (!refreshResponse.ok) {
+      clearTokens();
+      localStorage.clear();
+      window.location.reload();
+      throw new ApiError(401, 'TOKEN_EXPIRED', '登录已过期，请重新登录');
+    }
+
+    const refreshData = await refreshResponse.json();
+    const payload = refreshData.data || refreshData;
+    setTokens(payload.accessToken, payload.refreshToken);
+
+    // 通知所有等待的请求
+    refreshSubscribers.forEach((cb) => cb(payload.accessToken));
+    refreshSubscribers = [];
+
+    // 重试原请求
+    const newOptions = {
+      ...options,
+      headers: {
+        ...options.headers,
+        'Authorization': `Bearer ${payload.accessToken}`,
+      },
+    };
+    return _doFetch(url, newOptions, timeout);
+  } catch (error) {
+    clearTokens();
+    localStorage.clear();
+    window.location.reload();
+    throw error;
+  } finally {
+    isRefreshing = false;
+    refreshSubscribers = [];
+  }
+}
+
 function toUserProfile(user: any): UserProfile {
   return {
     id: user.id,
@@ -101,7 +196,7 @@ function toHomeworkTask(dto: any): HomeworkTask {
     id: dto.id,
     title: dto.title || 'Untitled Task',
     source: dto.source || 'Unknown',
-    subject: dto.subject,
+    subject: dto.subject || 'Homework',
     category: dto.category,
     content: dto.content || '',
     deadline: dto.deadline || '',
@@ -109,6 +204,66 @@ function toHomeworkTask(dto: any): HomeworkTask {
     timestamp: dto.timestamp ? new Date(dto.timestamp).getTime() : Date.now(),
     submissionImage: dto.submissionImage || dto.submission_image,
     result
+  };
+}
+
+function toExercise(dto: any): Exercise {
+  let questions: Question[] = [];
+  try { questions = dto.questions ? (typeof dto.questions === 'string' ? JSON.parse(dto.questions) : dto.questions) : []; } catch { questions = []; }
+  return {
+    id: dto.id,
+    learningPlanId: dto.learningPlanId || dto.learning_plan_id,
+    taskId: dto.taskId || dto.task_id,
+    title: dto.title || 'Exercise',
+    subject: dto.subject || '',
+    description: dto.description || '',
+    questions,
+    createdAt: dto.createdAt ? new Date(dto.createdAt).getTime() : (dto.created_at ? new Date(dto.created_at).getTime() : Date.now())
+  };
+}
+
+function toAttempt(dto: any): ExerciseAttempt {
+  let answers: Record<string, string> = {};
+  try { answers = dto.answers ? (typeof dto.answers === 'string' ? JSON.parse(dto.answers) : dto.answers) : {}; } catch { answers = {}; }
+  let aiFeedback: Record<string, any> | undefined;
+  try { aiFeedback = dto.aiFeedback || dto.ai_feedback ? (typeof (dto.aiFeedback || dto.ai_feedback) === 'string' ? JSON.parse(dto.aiFeedback || dto.ai_feedback) : (dto.aiFeedback || dto.ai_feedback)) : undefined; } catch { aiFeedback = undefined; }
+  return {
+    id: dto.id,
+    exerciseId: dto.exerciseId || dto.exercise_id,
+    answers,
+    score: dto.score ?? 0,
+    totalScore: dto.totalScore ?? dto.total_score ?? 0,
+    durationSec: dto.durationSec ?? dto.duration_sec ?? 0,
+    aiFeedback,
+    createdAt: dto.createdAt ? new Date(dto.createdAt).getTime() : (dto.created_at ? new Date(dto.created_at).getTime() : Date.now())
+  };
+}
+
+function toProficiency(dto: any): UserProficiency {
+  return {
+    id: dto.id,
+    userId: dto.userId || dto.user_id,
+    knowledgePoint: dto.knowledgePoint || dto.knowledge_point,
+    proficiencyScore: dto.proficiencyScore ?? dto.proficiency_score ?? 50,
+    attemptCount: dto.attemptCount ?? dto.attempt_count ?? 0,
+    lastUpdated: dto.lastUpdated ? new Date(dto.lastUpdated).getTime() : (dto.last_updated ? new Date(dto.last_updated).getTime() : Date.now())
+  };
+}
+
+function toMistakeBookItem(dto: any): MistakeBookItem {
+  return {
+    id: dto.id,
+    userId: dto.userId || dto.user_id,
+    exerciseId: dto.exerciseId || dto.exercise_id,
+    questionId: dto.questionId || dto.question_id,
+    questionSnapshot: dto.questionSnapshot || dto.question_snapshot,
+    userAnswer: dto.userAnswer || dto.user_answer,
+    correctAnswer: dto.correctAnswer || dto.correct_answer,
+    explanation: dto.explanation,
+    knowledgePoint: dto.knowledgePoint || dto.knowledge_point,
+    mistakeCount: dto.mistakeCount ?? dto.mistake_count ?? 1,
+    lastAttemptAt: dto.lastAttemptAt ? new Date(dto.lastAttemptAt).getTime() : (dto.last_attempt_at ? new Date(dto.last_attempt_at).getTime() : Date.now()),
+    mastered: dto.mastered ?? dto.is_mastered ?? false
   };
 }
 
@@ -320,10 +475,14 @@ export const apiService = {
   },
 
   async extractHomeworkFromImage(imageBase64: string, lang: 'en' | 'zh' = 'zh') {
-    const body = new URLSearchParams({ imageBuffer: imageBase64, lang });
+    const body = new FormData();
+    body.append('imageBuffer', imageBase64);
+    body.append('lang', lang);
+    // FormData 必须让浏览器自动设置 Content-Type（含 boundary），不能手动设置
+    const token = getAccessToken();
     const response = await fetchWithTimeout(`${API_V1}/ai/extract-homework-image`, {
       method: 'POST',
-      headers: { ...getAuthHeaders(), 'Content-Type': 'application/x-www-form-urlencoded' },
+      headers: token ? { 'Authorization': `Bearer ${token}` } : {},
       body
     });
     const data = await handleJson<any>(response, 'extractHomeworkFromImage');
@@ -332,10 +491,16 @@ export const apiService = {
   },
 
   async gradeSubmission(imageBase64: string, prompt: string, lang: 'en' | 'zh' = 'zh') {
-    const body = new URLSearchParams({ imageBuffer: imageBase64, prompt, lang });
+    const body = new FormData();
+    body.append('imageBuffer', imageBase64);
+    body.append('prompt', prompt);
+    body.append('lang', lang);
+    console.log(`[gradeSubmission] image size: ${imageBase64.length} chars`);
+    // FormData 必须让浏览器自动设置 Content-Type（含 boundary），不能手动设置
+    const token = getAccessToken();
     const response = await fetchWithTimeout(`${API_V1}/ai/grade-submission`, {
       method: 'POST',
-      headers: { ...getAuthHeaders(), 'Content-Type': 'application/x-www-form-urlencoded' },
+      headers: token ? { 'Authorization': `Bearer ${token}` } : {},
       body
     });
     const data = await handleJson<any>(response, 'gradeSubmission');
@@ -357,6 +522,70 @@ export const apiService = {
     return typeof payload === 'string' ? JSON.parse(payload) : payload;
   },
 
+  async generateExercise(userId: string, planId: string, taskId: string, knowledgePoints: string[], difficulty: string, subject: string, lang: 'en' | 'zh' = 'zh'): Promise<Exercise> {
+    const query = new URLSearchParams();
+    knowledgePoints.forEach(kp => query.append('knowledgePoints', kp));
+    if (difficulty) query.append('difficulty', difficulty);
+    if (subject) query.append('subject', subject);
+    query.append('lang', lang);
+
+    const response = await fetchWithTimeout(`${API_V1}/exercises/generate?${query.toString()}`, {
+      method: 'POST',
+      headers: getAuthHeaders(),
+      body: JSON.stringify({ userId, learningPlanId: planId, taskId })
+    });
+    const data = await handleJson<any>(response, 'generateExercise');
+    const payload = data.data || data;
+    return toExercise(payload);
+  },
+
+  async getExercise(exerciseId: string): Promise<Exercise> {
+    const response = await fetchWithTimeout(`${API_V1}/exercises/${encodeURIComponent(exerciseId)}`, {
+      headers: getAuthHeaders()
+    });
+    const data = await handleJson<any>(response, 'getExercise');
+    const payload = data.data || data;
+    return toExercise(payload);
+  },
+
+  async getExerciseByPlanAndTask(planId: string, taskId: string): Promise<Exercise | null> {
+    const response = await fetchWithTimeout(`${API_V1}/exercises?plan_id=${encodeURIComponent(planId)}&task_id=${encodeURIComponent(taskId)}`, {
+      headers: getAuthHeaders()
+    });
+    const data = await handleJson<any>(response, 'getExerciseByPlanAndTask');
+    const payload = data.data || data;
+    return payload ? toExercise(payload) : null;
+  },
+
+  async submitAttempt(userId: string, exerciseId: string, answers: Record<string, string>, durationSec: number): Promise<ExerciseAttempt> {
+    const response = await fetchWithTimeout(`${API_V1}/exercises/attempt`, {
+      method: 'POST',
+      headers: getAuthHeaders(),
+      body: JSON.stringify({ exerciseId, answers, durationSec })
+    });
+    const data = await handleJson<any>(response, 'submitAttempt');
+    const payload = data.data || data;
+    return toAttempt(payload);
+  },
+
+  async getProficiency(userId: string): Promise<UserProficiency[]> {
+    const response = await fetchWithTimeout(`${API_V1}/proficiency/${encodeURIComponent(userId)}`, {
+      headers: getAuthHeaders()
+    });
+    const data = await handleJson<any>(response, 'getProficiency');
+    const payload = data.data || data;
+    return Array.isArray(payload) ? payload.map(toProficiency) : [];
+  },
+
+  async getWeakestPoints(userId: string, limit: number = 5): Promise<UserProficiency[]> {
+    const response = await fetchWithTimeout(`${API_V1}/proficiency/${encodeURIComponent(userId)}/weakest?limit=${limit}`, {
+      headers: getAuthHeaders()
+    });
+    const data = await handleJson<any>(response, 'getWeakestPoints');
+    const payload = data.data || data;
+    return Array.isArray(payload) ? payload.map(toProficiency) : [];
+  },
+
   async generateMilestoneAdvice(eventTitle: string, eventType: string, tasksSummary: string, lang: 'en' | 'zh' = 'zh') {
     const body = new URLSearchParams({ eventTitle, eventType, tasksSummary, lang });
     const response = await fetchWithTimeout(`${API_V1}/ai/milestone-advice`, {
@@ -367,5 +596,51 @@ export const apiService = {
     const data = await handleJson<any>(response, 'generateMilestoneAdvice');
     const payload = data.data || data;
     return typeof payload === 'string' ? payload : JSON.stringify(payload);
+  },
+
+  async getMistakeBook(userId: string): Promise<MistakeBookItem[]> {
+    const response = await fetchWithTimeout(`${API_V1}/mistake-book?userId=${encodeURIComponent(userId)}`, {
+      headers: getAuthHeaders()
+    });
+    const data = await handleJson<any>(response, 'getMistakeBook');
+    const payload = data.data || data;
+    return Array.isArray(payload) ? payload.map(toMistakeBookItem) : [];
+  },
+
+  async markMistakeAsMastered(itemId: string, userId: string): Promise<void> {
+    const response = await fetchWithTimeout(`${API_V1}/mistake-book/${encodeURIComponent(itemId)}/master?userId=${encodeURIComponent(userId)}`, {
+      method: 'POST',
+      headers: getAuthHeaders()
+    });
+    await handleJson<any>(response, 'markMistakeAsMastered');
+  },
+
+  async generateReview(userId: string, limit: number = 10): Promise<Question[]> {
+    const response = await fetchWithTimeout(`${API_V1}/mistake-book/review?userId=${encodeURIComponent(userId)}&limit=${limit}`, {
+      method: 'POST',
+      headers: getAuthHeaders()
+    });
+    const data = await handleJson<any>(response, 'generateReview');
+    const payload = data.data || data;
+    let questionsJson = payload.questions || payload;
+    if (typeof questionsJson === 'string') {
+      try { questionsJson = JSON.parse(questionsJson); } catch { questionsJson = []; }
+    }
+    return Array.isArray(questionsJson) ? questionsJson : [];
+  },
+
+  async getExerciseReport(userId: string, days: number = 7): Promise<ExerciseReport> {
+    const response = await fetchWithTimeout(`${API_V1}/reports/exercises?userId=${encodeURIComponent(userId)}&days=${days}`, {
+      headers: getAuthHeaders()
+    });
+    const data = await handleJson<any>(response, 'getExerciseReport');
+    const payload = data.data || data;
+    return {
+      dailyStats: payload.dailyStats || [],
+      totalExercises: payload.totalExercises ?? 0,
+      totalTimeSpentMin: payload.totalTimeSpentMin ?? 0,
+      averageScore: payload.averageScore ?? 0,
+      mistakeRate: payload.mistakeRate ?? 0
+    };
   }
 };

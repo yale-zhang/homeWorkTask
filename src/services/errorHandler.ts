@@ -92,7 +92,11 @@ export class ApiError extends Error {
       TIMEOUT_ERROR: '请求超时，请稍后再试',
     };
 
-    return messages[this.code] || this.message || '发生未知错误';
+    const baseMessage = messages[this.code] || this.message || '发生未知错误';
+    if (this.details) {
+      return `${baseMessage}：${this.details}`;
+    }
+    return baseMessage;
   }
 }
 

@@ -115,8 +115,81 @@ export interface LearningPlan {
   sourceTaskSubject?: string;
 }
 
+export interface Question {
+  id: string;
+  type: 'choice' | 'multi_choice' | 'fill_blank' | 'short_answer' | 'ordering' | 'true_false';
+  question: string;
+  options?: string[];
+  correctAnswer?: string;
+  explanation?: string;
+  knowledgePoint?: string;
+}
+
+export interface Exercise {
+  id: string;
+  learningPlanId: string;
+  taskId: string;
+  title: string;
+  subject: string;
+  description?: string;
+  questions: Question[];
+  lang?: string;
+  createdAt: number;
+}
+
+export interface AIFeedbackItem {
+  score: number;
+  totalScore: number;
+  feedback: string;
+  reasoning: string;
+  needsReview?: boolean;
+}
+
+export interface ExerciseAttempt {
+  id: string;
+  exerciseId: string;
+  answers: Record<string, string>;
+  score: number;
+  totalScore: number;
+  durationSec: number;
+  aiFeedback?: Record<string, AIFeedbackItem>;
+  createdAt: number;
+}
+
+export interface UserProficiency {
+  id: string;
+  userId: string;
+  knowledgePoint: string;
+  proficiencyScore: number;
+  attemptCount: number;
+  lastUpdated: number;
+}
+
 export interface WeeklyStats {
   date: string;
   completionRate: number;
   averageScore: number;
+}
+
+export interface MistakeBookItem {
+  id: string;
+  userId: string;
+  exerciseId?: string;
+  questionId?: string;
+  questionSnapshot?: string;
+  userAnswer?: string;
+  correctAnswer?: string;
+  explanation?: string;
+  knowledgePoint?: string;
+  mistakeCount: number;
+  lastAttemptAt: number;
+  mastered: boolean;
+}
+
+export interface ExerciseReport {
+  dailyStats: { date: string; score: number; completion: number }[];
+  totalExercises: number;
+  totalTimeSpentMin: number;
+  averageScore: number;
+  mistakeRate: number;
 }

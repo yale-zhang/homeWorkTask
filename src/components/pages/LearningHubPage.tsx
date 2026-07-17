@@ -1,9 +1,10 @@
 
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { apiService } from '../../services/apiService';
 import { LearningPlan, HomeworkTask, LearningTask, Subject } from '../../types';
 // Fixed: Added Target to the lucide-react import list to resolve the "Cannot find name 'Target'" error.
-import { BookOpen, Video, FileText, CheckCircle2, Play, ArrowRight, Loader2, Sparkles, AlertCircle, Check, X, Clock, BarChart, ListChecks, RotateCcw, Quote, BrainCircuit, ChevronLeft, ChevronRight, History, Search, Filter, Book, Layers, MoreHorizontal, Target } from 'lucide-react';
+import { BookOpen, Video, FileText, CheckCircle2, Play, ArrowRight, Loader2, Sparkles, AlertCircle, Check, X, Clock, BarChart, ListChecks, RotateCcw, Quote, BrainCircuit, ChevronLeft, ChevronRight, History, Search, Filter, Book, Layers, MoreHorizontal, Target, AlertTriangle } from 'lucide-react';
 import { useTranslation } from '../../i18n';
 
 interface Props {
@@ -14,12 +15,15 @@ interface Props {
 }
 
 const LearningHubPage: React.FC<Props> = ({ tasks, savedPlan, onUpdatePlan, onAddNotification }) => {
+  const navigate = useNavigate();
   const { t, language } = useTranslation();
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [selectedTask, setSelectedTask] = useState<LearningTask | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [activeSubject, setActiveSubject] = useState<Subject | 'all'>('all');
+  const [isGeneratingExercise, setIsGeneratingExercise] = useState(false);
+  const [suggestedDifficulty, setSuggestedDifficulty] = useState<string | null>(null);
 
   // 获取所有已批改或正在生成计划的任务
   const gradedTasks = useMemo(() => {
@@ -44,6 +48,38 @@ const LearningHubPage: React.FC<Props> = ({ tasks, savedPlan, onUpdatePlan, onAd
 
   // 状态同步
   const isGeneratingInBackground = activeGradedTask?.isGeneratingPlan;
+
+  // Phase 2: 当打开 exercise 任务弹窗时，获取推荐难度
+  useEffect(() => {
+    if (!selectedTask || selectedTask.type !== 'exercise' || !activeGradedTask) {
+      setSuggestedDifficulty(null);
+      return;
+    }
+    const userId = localStorage.getItem('intellitask_current_uid');
+    if (!userId) return;
+    const knowledgePoints = activeGradedTask.result?.knowledgePoints?.map((kp: any) => kp.point) || [];
+    if (knowledgePoints.length === 0) {
+      setSuggestedDifficulty(selectedTask.metadata?.difficulty || 'Medium');
+      return;
+    }
+    apiService.getWeakestPoints(userId, 10)
+      .then((proficiencies) => {
+        const relevant = proficiencies.filter((p) =>
+          knowledgePoints.some((kp: string) => p.knowledgePoint.toLowerCase().includes(kp.toLowerCase()) || kp.toLowerCase().includes(p.knowledgePoint.toLowerCase()))
+        );
+        if (relevant.length === 0) {
+          setSuggestedDifficulty(selectedTask.metadata?.difficulty || 'Medium');
+          return;
+        }
+        const avg = relevant.reduce((sum, p) => sum + p.proficiencyScore, 0) / relevant.length;
+        if (avg < 40) setSuggestedDifficulty('Basic');
+        else if (avg < 75) setSuggestedDifficulty('Medium');
+        else setSuggestedDifficulty('Advanced');
+      })
+      .catch(() => {
+        setSuggestedDifficulty(selectedTask.metadata?.difficulty || 'Medium');
+      });
+  }, [selectedTask, activeGradedTask]);
 
   const loadPlanForTask = useCallback(async (taskId: string) => {
     const userId = localStorage.getItem('intellitask_current_uid');
@@ -178,6 +214,15 @@ const LearningHubPage: React.FC<Props> = ({ tasks, savedPlan, onUpdatePlan, onAd
                 </div>
               );
             })}
+          </div>
+          <div className="p-4 border-t border-slate-100">
+            <button
+              onClick={() => navigate('/mistake-book')}
+              className="w-full flex items-center gap-3 p-3 rounded-2xl bg-rose-50 text-rose-700 hover:bg-rose-100 transition-all font-bold text-sm"
+            >
+              <AlertTriangle size={18} />
+              {language === 'zh' ? '错题本' : 'Mistake Book'}
+            </button>
           </div>
         </div>
       </aside>
@@ -366,6 +411,11 @@ const LearningHubPage: React.FC<Props> = ({ tasks, savedPlan, onUpdatePlan, onAd
                    <BarChart size={20} className="mx-auto text-amber-400" />
                    <p className="text-[10px] font-black text-slate-400 uppercase">{language === 'zh' ? '难度系数' : 'Difficulty'}</p>
                    <p className="font-black text-slate-800">{selectedTask.metadata?.difficulty || 'Medium'}</p>
+                   {suggestedDifficulty && selectedTask.type === 'exercise' && (
+                     <p className="text-[10px] font-bold text-indigo-500 mt-0.5">
+                       {language === 'zh' ? `推荐: ${suggestedDifficulty}` : `Suggested: ${suggestedDifficulty}`}
+                     </p>
+                   )}
                  </div>
                  <div className="p-6 rounded-2xl bg-slate-50 text-center space-y-2">
                    <ListChecks size={20} className="mx-auto text-emerald-400" />
@@ -375,8 +425,45 @@ const LearningHubPage: React.FC<Props> = ({ tasks, savedPlan, onUpdatePlan, onAd
                </div>
             </div>
             <div className="p-10 bg-slate-50 flex gap-4">
-               <button onClick={() => setSelectedTask(null)} className="flex-1 bg-indigo-600 text-white py-5 rounded-2xl font-black shadow-xl shadow-indigo-100 hover:bg-indigo-700 active:scale-95 transition-all">
-                 {language === 'zh' ? '开始执行任务' : 'Accept Mission'}
+               <button
+                 onClick={async () => {
+                   if (!selectedTask || !savedPlan) return;
+                   if (selectedTask.type === 'exercise') {
+                     setIsGeneratingExercise(true);
+                     try {
+                       const userId = localStorage.getItem('intellitask_current_uid') || '';
+                       const knowledgePoints = activeGradedTask?.result?.knowledgePoints?.map((kp: any) => kp.point) || ['General'];
+                       const exercise = await apiService.generateExercise(
+                         userId,
+                         savedPlan.id,
+                         selectedTask.id,
+                         knowledgePoints,
+                         selectedTask.metadata?.difficulty || 'Medium',
+                         savedPlan.sourceTaskSubject || '',
+                         language
+                       );
+                       navigate(`/exercise/${exercise.id}`);
+                     } catch (err: any) {
+                       console.error('Failed to generate exercise', err);
+                       setError(language === 'zh' ? '生成练习失败' : 'Failed to generate exercise');
+                     } finally {
+                       setIsGeneratingExercise(false);
+                     }
+                   } else {
+                     setSelectedTask(null);
+                   }
+                 }}
+                 disabled={isGeneratingExercise}
+                 className="flex-1 bg-indigo-600 text-white py-5 rounded-2xl font-black shadow-xl shadow-indigo-100 hover:bg-indigo-700 active:scale-95 transition-all disabled:opacity-60 flex items-center justify-center gap-2"
+               >
+                 {isGeneratingExercise ? (
+                   <>
+                     <Loader2 size={18} className="animate-spin" />
+                     {language === 'zh' ? '生成练习中...' : 'Generating...'}
+                   </>
+                 ) : (
+                   language === 'zh' ? '开始执行任务' : 'Accept Mission'
+                 )}
                </button>
             </div>
           </div>

@@ -132,7 +132,7 @@ const DashboardPage: React.FC<Props> = ({ user, tasks }) => {
             </div>
             {tasks.slice(0, 5).map(task => (
               <div key={task.id} className="p-5 flex items-center gap-4 hover:bg-slate-50 transition-colors cursor-pointer" onClick={() => navigate(`/scanner/${task.id}`)}>
-                <div className="w-12 h-12 bg-slate-100 rounded-2xl flex items-center justify-center font-black text-slate-400">{t(task.subject)[0]}</div>
+                <div className="w-12 h-12 bg-slate-100 rounded-2xl flex items-center justify-center font-black text-slate-400">{task.subject ? t(task.subject)[0] : '?'}</div>
                 <div className="flex-1 min-w-0">
                   <h4 className="font-bold text-slate-800 truncate">{task.title}</h4>
                   <p className="text-[10px] text-slate-400 font-bold uppercase">{task.category}</p>

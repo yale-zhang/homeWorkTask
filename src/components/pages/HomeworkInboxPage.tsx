@@ -11,6 +11,39 @@ interface Props {
   user?: UserProfile | null;
 }
 
+/**
+ * 压缩图片：限制最大尺寸 1200px，JPEG 质量 0.85
+ * 可将手机原图（3-5MB）压缩到 200-500KB，显著减少传输和 AI 处理时间
+ */
+async function compressImage(file: File, maxSize = 1200, quality = 0.85): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    const url = URL.createObjectURL(file);
+    img.onload = () => {
+      URL.revokeObjectURL(url);
+      let { width, height } = img;
+      if (width > maxSize || height > maxSize) {
+        if (width > height) {
+          height = Math.round((height * maxSize) / width);
+          width = maxSize;
+        } else {
+          width = Math.round((width * maxSize) / height);
+          height = maxSize;
+        }
+      }
+      const canvas = document.createElement('canvas');
+      canvas.width = width;
+      canvas.height = height;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) { reject(new Error('Canvas not supported')); return; }
+      ctx.drawImage(img, 0, 0, width, height);
+      resolve(canvas.toDataURL('image/jpeg', quality));
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('Image load failed')); };
+    img.src = url;
+  });
+}
+
 const HomeworkInboxPage: React.FC<Props> = ({ onNewTask, user }) => {
   const { t, language } = useTranslation();
   const settings = settingsService.getSettings();
@@ -70,9 +103,14 @@ const HomeworkInboxPage: React.FC<Props> = ({ onNewTask, user }) => {
     }
   };
 
-  const handleManualFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleManualFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
-    if (file) {
+    if (!file) return;
+    try {
+      const compressed = await compressImage(file, 1200, 0.85);
+      setManualImage(compressed);
+    } catch {
+      // 降级：直接读取原图
       const reader = new FileReader();
       reader.onloadend = () => setManualImage(reader.result as string);
       reader.readAsDataURL(file);

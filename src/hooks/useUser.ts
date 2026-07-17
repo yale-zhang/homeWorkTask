@@ -6,13 +6,16 @@ export const useUser = () => {
   const login = useAppStore((state) => state.login);
   const logout = useAppStore((state) => state.logout);
   const isLoading = useAppStore((state) => state.isLoading);
-  
+  const loadUserData = useAppStore((state) => state.loadUserData);
+
   return {
     currentUser,
     isAuthenticated: !!currentUser,
     login,
     logout,
     isLoading,
+    setCurrentUser,
+    loadUserData,
   };
 };
 

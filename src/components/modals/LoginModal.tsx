@@ -19,15 +19,33 @@ const LoginModal: React.FC<LoginModalProps> = ({ isOpen, onClose, onLoginSuccess
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState('');
 
+  const validateForm = (): string | null => {
+    if (!email.trim()) return t('email_required');
+    if (!password) return t('password_required');
+    if (!isLogin && password.length < 5) return t('password_too_short');
+    return null;
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
+
+    const validationError = validateForm();
+    if (validationError) {
+      setError(validationError);
+      return;
+    }
+
     setIsLoading(true);
 
     try {
+      // 注册时如果 email 不是合法格式，自动补全为 default 邮箱
+      const normalizedEmail = !isLogin && !/^\S+@\S+\.\S+$/.test(email)
+        ? `${email}@default.com`
+        : email;
       const user = isLogin
         ? await apiService.login(email, password)
-        : await apiService.register(email, password);
+        : await apiService.register(normalizedEmail, password);
       onLoginSuccess(user);
       onClose();
     } catch (err: any) {
@@ -62,17 +80,16 @@ const LoginModal: React.FC<LoginModalProps> = ({ isOpen, onClose, onLoginSuccess
           <div className="space-y-4">
             <div>
               <label className="block text-sm font-bold text-slate-700 mb-2">
-                {t('email')}
+                {isLogin ? t('username_or_email') : t('email')}
               </label>
               <div className="relative">
                 <Mail className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" size={20} />
                 <input
-                  type="email"
+                  type="text"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   className="w-full pl-10 pr-4 py-3 border border-slate-200 rounded-xl focus:ring-2 focus:ring-indigo-500 focus:border-transparent outline-none"
-                  placeholder="your@email.com"
-                  required
+                  placeholder={isLogin ? t('username_placeholder') : 'your@email.com'}
                 />
               </div>
             </div>

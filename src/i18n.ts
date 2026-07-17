@@ -80,6 +80,12 @@ const translations: Translations = {
   email_exists: { en: 'Email already registered', zh: '该邮箱已被注册' },
   signup_success: { en: 'Account created successfully', zh: '账号注册成功' },
   login_success: { en: 'Welcome back!', zh: '欢迎回来！' },
+  email_required: { en: 'Please enter your email', zh: '请输入邮箱' },
+  email_invalid: { en: 'Please enter a valid email', zh: '邮箱格式不正确' },
+  password_required: { en: 'Please enter your password', zh: '请输入密码' },
+  password_too_short: { en: 'Password must be at least 5 characters', zh: '密码长度至少 5 位' },
+  username_or_email: { en: 'Username / Email', zh: '用户名 / 邮箱' },
+  username_placeholder: { en: 'Username or email', zh: '用户名或邮箱' },
 
   // Settings
   save_settings: { en: 'Save Settings', zh: '保存设置' },

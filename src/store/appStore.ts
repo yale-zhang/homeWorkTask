@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import { HomeworkTask, LearningPlan, UserProfile, AppSettings } from '../types';
+import { HomeworkTask, LearningPlan, UserProfile, AppSettings, Exercise, ExerciseAttempt, MistakeBookItem } from '../types';
 import { apiService } from '../services/apiService';
 import { settingsService } from '../services/settingsService';
 
@@ -19,7 +19,18 @@ interface AppState {
   currentPlan: LearningPlan | null;
   setCurrentPlan: (plan: LearningPlan | null) => void;
   updatePlan: (plan: LearningPlan) => void;
-  
+
+  // 练习状态
+  currentExercise: Exercise | null;
+  setCurrentExercise: (ex: Exercise | null) => void;
+  exerciseAttempts: ExerciseAttempt[];
+  addExerciseAttempt: (attempt: ExerciseAttempt) => void;
+
+  // 错题本状态
+  mistakeBook: MistakeBookItem[];
+  setMistakeBook: (items: MistakeBookItem[]) => void;
+  removeMistakeItem: (itemId: string) => void;
+
   // 设置状态
   settings: AppSettings;
   loadSettings: () => void;
@@ -76,7 +87,22 @@ export const useAppStore = create<AppState>((set, get) => ({
   currentPlan: null,
   setCurrentPlan: (plan) => set({ currentPlan: plan }),
   updatePlan: (plan) => set({ currentPlan: plan }),
-  
+
+  // 练习状态
+  currentExercise: null,
+  setCurrentExercise: (ex) => set({ currentExercise: ex }),
+  exerciseAttempts: [],
+  addExerciseAttempt: (attempt) => set((state) => ({
+    exerciseAttempts: [attempt, ...state.exerciseAttempts]
+  })),
+
+  // 错题本状态
+  mistakeBook: [],
+  setMistakeBook: (items) => set({ mistakeBook: items }),
+  removeMistakeItem: (itemId) => set((state) => ({
+    mistakeBook: state.mistakeBook.filter((item) => item.id !== itemId)
+  })),
+
   // 设置状态
   settings: settingsService.getSettings(),
   loadSettings: () => {

@@ -1,13 +1,14 @@
 
-import React, { useMemo } from 'react';
-import { 
-  LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, 
+import React, { useMemo, useState, useEffect } from 'react';
+import {
+  LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer,
   RadarChart, PolarGrid, PolarAngleAxis, PolarRadiusAxis, Radar, Legend,
   BarChart, Bar, Cell
 } from 'recharts';
-import { Download, Calendar, ArrowUp, ArrowDown, Target, AlertTriangle } from 'lucide-react';
-import { HomeworkTask } from '../../types';
+import { Download, Calendar, Target, AlertTriangle, Loader2 } from 'lucide-react';
+import { HomeworkTask, ExerciseReport } from '../../types';
 import { useTranslation } from '../../i18n';
+import { apiService } from '../../services/apiService';
 
 interface Props {
   tasks: HomeworkTask[];
@@ -23,6 +24,20 @@ const DEFAULT_RADAR_DATA = [
 
 const ReportsPage: React.FC<Props> = ({ tasks }) => {
   const { t, language } = useTranslation();
+  const [report, setReport] = useState<ExerciseReport | null>(null);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    const uid = localStorage.getItem('intellitask_current_uid');
+    if (!uid) {
+      setLoading(false);
+      return;
+    }
+    apiService.getExerciseReport(uid, 7)
+      .then(setReport)
+      .catch(() => setReport(null))
+      .finally(() => setLoading(false));
+  }, []);
 
   // Process real tasks for radar chart data
   const radarData = useMemo(() => {
@@ -34,7 +49,7 @@ const ReportsPage: React.FC<Props> = ({ tasks }) => {
       const subject = t.subject;
       const knowledgePoints = t.result?.knowledgePoints || [];
       if (knowledgePoints.length === 0) return;
-      
+
       const masteryAvg = knowledgePoints.reduce((acc, kp) => acc + kp.mastery, 0) / knowledgePoints.length;
       if (!subjectStats[subject]) subjectStats[subject] = { total: 0, count: 0 };
       subjectStats[subject].total += masteryAvg;
@@ -42,7 +57,7 @@ const ReportsPage: React.FC<Props> = ({ tasks }) => {
     });
 
     return Object.entries(subjectStats).map(([subject, stats]) => ({
-      subject, // Keep original key for t() mapping
+      subject,
       A: Math.round(stats.total / stats.count),
       fullMark: 100
     }));
@@ -62,18 +77,24 @@ const ReportsPage: React.FC<Props> = ({ tasks }) => {
     return Object.entries(gaps)
       .map(([name, mastery]) => ({ name, mastery }))
       .sort((a, b) => a.mastery - b.mastery)
-      .slice(0, 5); 
+      .slice(0, 5);
   }, [tasks]);
 
-  const weeklyData = [
-    { name: t('Mon'), score: 82, completion: 90 },
-    { name: t('Tue'), score: 85, completion: 80 },
-    { name: t('Wed'), score: 78, completion: 100 },
-    { name: t('Thu'), score: 92, completion: 85 },
-    { name: t('Fri'), score: 88, completion: 95 },
-    { name: t('Sat'), score: 95, completion: 70 },
-    { name: t('Sun'), score: 90, completion: 60 }
-  ];
+  const weeklyData = report?.dailyStats.map(d => ({
+    name: d.date,
+    score: d.score,
+    completion: d.completion
+  })) || [];
+
+  const timeSpentHours = report ? (report.totalTimeSpentMin / 60).toFixed(1) : '0.0';
+
+  if (loading) {
+    return (
+      <div className="max-w-6xl mx-auto flex items-center justify-center min-h-[400px]">
+        <Loader2 className="animate-spin text-indigo-600" size={48} />
+      </div>
+    );
+  }
 
   return (
     <div className="max-w-6xl mx-auto space-y-8 animate-in fade-in duration-500 pb-20">
@@ -109,19 +130,25 @@ const ReportsPage: React.FC<Props> = ({ tasks }) => {
             </div>
           </div>
           <div className="flex-1">
-            <ResponsiveContainer width="100%" height="100%">
-              <LineChart data={weeklyData}>
-                <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f1f5f9" />
-                <XAxis dataKey="name" axisLine={false} tickLine={false} tick={{fill: '#64748b', fontSize: 12}} dy={10} />
-                <YAxis axisLine={false} tickLine={false} tick={{fill: '#64748b', fontSize: 12}} dx={-10} />
-                <Tooltip 
-                  contentStyle={{ borderRadius: '12px', border: 'none', boxShadow: '0 10px 15px -3px rgba(0,0,0,0.1)' }}
-                  formatter={(value, name) => [value + '%', name === 'score' ? t('avg_score_label') : t('completion_label')]}
-                />
-                <Line type="monotone" dataKey="score" stroke="#6366f1" strokeWidth={4} dot={{ r: 6, fill: '#6366f1', strokeWidth: 2, stroke: '#fff' }} activeDot={{ r: 8 }} />
-                <Line type="monotone" dataKey="completion" stroke="#10b981" strokeWidth={4} strokeDasharray="5 5" dot={{ r: 6, fill: '#10b981', strokeWidth: 2, stroke: '#fff' }} />
-              </LineChart>
-            </ResponsiveContainer>
+            {weeklyData.length > 0 ? (
+              <ResponsiveContainer width="100%" height="100%">
+                <LineChart data={weeklyData}>
+                  <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f1f5f9" />
+                  <XAxis dataKey="name" axisLine={false} tickLine={false} tick={{fill: '#64748b', fontSize: 12}} dy={10} />
+                  <YAxis axisLine={false} tickLine={false} tick={{fill: '#64748b', fontSize: 12}} dx={-10} />
+                  <Tooltip
+                    contentStyle={{ borderRadius: '12px', border: 'none', boxShadow: '0 10px 15px -3px rgba(0,0,0,0.1)' }}
+                    formatter={(value, name) => [value + '%', name === 'score' ? t('avg_score_label') : t('completion_label')]}
+                  />
+                  <Line type="monotone" dataKey="score" stroke="#6366f1" strokeWidth={4} dot={{ r: 6, fill: '#6366f1', strokeWidth: 2, stroke: '#fff' }} activeDot={{ r: 8 }} />
+                  <Line type="monotone" dataKey="completion" stroke="#10b981" strokeWidth={4} strokeDasharray="5 5" dot={{ r: 6, fill: '#10b981', strokeWidth: 2, stroke: '#fff' }} />
+                </LineChart>
+              </ResponsiveContainer>
+            ) : (
+              <div className="h-full flex flex-col items-center justify-center text-slate-400">
+                <p>{language === 'zh' ? '暂无练习数据' : 'No exercise data yet'}</p>
+              </div>
+            )}
           </div>
         </div>
 
@@ -141,7 +168,7 @@ const ReportsPage: React.FC<Props> = ({ tasks }) => {
                 <PolarRadiusAxis angle={30} domain={[0, 100]} axisLine={false} tick={false} />
                 <Radar name={t('student_proficiency')} dataKey="A" stroke="#6366f1" fill="#6366f1" fillOpacity={0.4} />
                 <Legend iconType="circle" formatter={(value) => t('student_proficiency')} />
-                <Tooltip 
+                <Tooltip
                   contentStyle={{ borderRadius: '12px', border: 'none', boxShadow: '0 10px 15px -3px rgba(0,0,0,0.1)' }}
                   formatter={(value) => [value, t('student_proficiency')]}
                   labelFormatter={(label) => t(label)}
@@ -175,24 +202,24 @@ const ReportsPage: React.FC<Props> = ({ tasks }) => {
               <BarChart layout="vertical" data={knowledgeGaps} margin={{ left: 40, right: 30 }}>
                 <CartesianGrid strokeDasharray="3 3" horizontal={true} vertical={false} stroke="#f1f5f9" />
                 <XAxis type="number" domain={[0, 100]} hide />
-                <YAxis 
-                  dataKey="name" 
-                  type="category" 
-                  axisLine={false} 
-                  tickLine={false} 
+                <YAxis
+                  dataKey="name"
+                  type="category"
+                  axisLine={false}
+                  tickLine={false}
                   width={120}
                   tick={{ fill: '#475569', fontSize: 12, fontWeight: 600 }}
                 />
-                <Tooltip 
+                <Tooltip
                   cursor={{ fill: '#f8fafc' }}
                   contentStyle={{ borderRadius: '12px', border: 'none', boxShadow: '0 10px 15px -3px rgba(0,0,0,0.1)' }}
                   formatter={(val) => [`${val}%`, t('mastery_level')]}
                 />
                 <Bar dataKey="mastery" radius={[0, 4, 4, 0]} barSize={24}>
                   {knowledgeGaps.map((entry, index) => (
-                    <Cell 
-                      key={`cell-${index}`} 
-                      fill={entry.mastery < 40 ? '#ef4444' : entry.mastery < 60 ? '#f59e0b' : '#6366f1'} 
+                    <Cell
+                      key={`cell-${index}`}
+                      fill={entry.mastery < 40 ? '#ef4444' : entry.mastery < 60 ? '#f59e0b' : '#6366f1'}
                     />
                   ))}
                 </Bar>
@@ -216,28 +243,28 @@ const ReportsPage: React.FC<Props> = ({ tasks }) => {
         <div className="bg-white p-6 rounded-2xl border border-slate-200 flex items-center justify-between shadow-sm">
           <div>
             <p className="text-slate-500 text-xs font-bold uppercase tracking-wider mb-1">{t('time_spent')}</p>
-            <h4 className="text-2xl font-black text-slate-800">14.5 {language === 'zh' ? '小时' : 'hrs'}</h4>
+            <h4 className="text-2xl font-black text-slate-800">{timeSpentHours} {language === 'zh' ? '小时' : 'hrs'}</h4>
           </div>
           <div className="flex items-center gap-1 text-emerald-600 bg-emerald-50 px-2 py-1 rounded-full text-xs font-bold">
-            <ArrowDown size={14} /> 5% <span className="text-slate-400 font-normal ml-1">{t('vs_last_week')}</span>
+            {report && report.totalExercises > 0 ? `${report.totalExercises} ${language === 'zh' ? '次练习' : 'exercises'}` : t('steady')}
           </div>
         </div>
         <div className="bg-white p-6 rounded-2xl border border-slate-200 flex items-center justify-between shadow-sm">
           <div>
             <p className="text-slate-500 text-xs font-bold uppercase tracking-wider mb-1">{t('mistake_rate')}</p>
-            <h4 className="text-2xl font-black text-slate-800">12%</h4>
+            <h4 className="text-2xl font-black text-slate-800">{report?.mistakeRate ?? 0}%</h4>
           </div>
           <div className="flex items-center gap-1 text-rose-600 bg-rose-50 px-2 py-1 rounded-full text-xs font-bold">
-            <ArrowUp size={14} /> 2% <span className="text-slate-400 font-normal ml-1">{t('vs_last_week')}</span>
+            {report && report.averageScore > 0 ? `${report.averageScore}% ${language === 'zh' ? '平均' : 'avg'}` : '-'}
           </div>
         </div>
         <div className="bg-white p-6 rounded-2xl border border-slate-200 flex items-center justify-between shadow-sm">
           <div>
             <p className="text-slate-500 text-xs font-bold uppercase tracking-wider mb-1">{t('peer_rank')}</p>
-            <h4 className="text-2xl font-black text-slate-800">{language === 'zh' ? '前 5%' : 'Top 5%'}</h4>
+            <h4 className="text-2xl font-black text-slate-800">{language === 'zh' ? '持续进步' : 'Keep Going'}</h4>
           </div>
           <div className="flex items-center gap-1 text-emerald-600 bg-emerald-50 px-2 py-1 rounded-full text-xs font-bold">
-             {t('steady')}
+            {t('steady')}
           </div>
         </div>
       </div>
@@ -245,9 +272,9 @@ const ReportsPage: React.FC<Props> = ({ tasks }) => {
       <div className="bg-slate-50 border border-slate-200 p-8 rounded-3xl">
         <h3 className="font-bold text-lg text-slate-800 mb-4">{t('strategic_recommendation')}</h3>
         <p className="text-slate-600 leading-relaxed italic">
-          {knowledgeGaps.length > 0 
+          {knowledgeGaps.length > 0
             ? t('recommendation_gap', { gap: knowledgeGaps[0].name })
-            : t('recommendation_solid', { hours: 14.5, subject: t(radarData[0]?.subject || 'Mathematics') })}
+            : t('recommendation_solid', { hours: parseFloat(timeSpentHours), subject: t(radarData[0]?.subject || 'Mathematics') })}
         </p>
       </div>
     </div>
